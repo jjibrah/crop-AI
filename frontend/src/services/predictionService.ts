@@ -1,20 +1,56 @@
 import type { PredictionResult } from '../types/prediction'
 
-/**
- * Replace the mock response below with:
- * fetch('/api/predict', { method: 'POST', body: formData })
- * when the FastAPI service is available.
- */
-export async function predictDisease(image: File): Promise<PredictionResult> {
-  const formData = new FormData()
-  formData.append('image', image)
-  await new Promise((resolve) => window.setTimeout(resolve, 1800))
+const API_URL = import.meta.env.VITE_API_URL?.replace(/\/$/, '') ?? 'http://127.0.0.1:8000'
+
+export class PredictionError extends Error {
+  constructor(message: string, public readonly code: 'LOW_CONFIDENCE' | 'API_ERROR' = 'API_ERROR', public readonly guidance: string[] = []) {
+    super(message)
+    this.name = 'PredictionError'
+  }
+}
+
+function toPredictionResult(payload: Record<string, any>): PredictionResult {
+  const prediction = payload.prediction ?? {}
+  const recommendation = payload.recommendation ?? {}
 
   return {
-    crop: 'Tomato',
-    disease: 'Early Blight',
-    confidence: 0.964,
-    recommendation: 'Monitor affected plants and remove infected leaves to reduce disease spread.',
-    possibleCauses: 'Warm, humid conditions and fungal spores carried by wind, water, or contaminated tools.',
+    crop: prediction.crop ?? 'Unknown crop',
+    disease: prediction.disease ?? 'Unable to determine disease',
+    confidence: Number(prediction.confidence ?? 0) / 100,
+    recommendation: recommendation.recommended_action ?? recommendation.cause ?? 'Please consult an agronomist for confirmation.',
+    possibleCauses: recommendation.cause ?? 'The model could not provide a cause summary.',
   }
+}
+
+export async function predictDisease(image: File): Promise<PredictionResult> {
+  const formData = new FormData()
+  formData.append('file', image)
+
+  const response = await fetch(`${API_URL}/predict`, {
+    method: 'POST',
+    body: formData,
+  })
+
+  let data: Record<string, any> | null = null
+  try {
+    data = await response.json()
+  } catch {
+    data = null
+  }
+
+  if (!response.ok) {
+    if (response.status === 422 && data?.success === false && Array.isArray(data?.guidance)) {
+      throw new PredictionError(data.message ?? 'The model could not determine the disease reliably.', 'LOW_CONFIDENCE', data.guidance)
+    }
+
+    const message = data?.error?.message ?? data?.message ?? 'The backend could not process the image.'
+    throw new PredictionError(message, 'API_ERROR')
+  }
+
+  if (!data?.success) {
+    const message = data?.message ?? data?.error?.message ?? 'The backend returned an unexpected response.'
+    throw new PredictionError(message, 'API_ERROR')
+  }
+
+  return toPredictionResult(data)
 }

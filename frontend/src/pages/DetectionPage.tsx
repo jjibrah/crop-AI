@@ -1,5 +1,6 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
@@ -9,13 +10,14 @@ import {
   LoaderCircle,
   RefreshCw,
   ScanLine,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trash2,
 } from 'lucide-react'
 import { Brand } from '../components/Brand'
 import { Button } from '../components/Button'
-import { predictDisease } from '../services/predictionService'
+import { predictDisease, PredictionError } from '../services/predictionService'
 import type { PredictionResult } from '../types/prediction'
 
 type DetectionPageProps = {
@@ -28,28 +30,56 @@ export default function DetectionPage({ onBack }: DetectionPageProps) {
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [result, setResult] = useState<PredictionResult | null>(null)
   const [isDragging, setIsDragging] = useState(false)
+  const [feedback, setFeedback] = useState<{ type: 'warning' | 'error'; message: string; guidance?: string[] } | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const acceptedTypes = useMemo(() => ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'], [])
+  const acceptedTypes = useMemo(() => ['image/jpeg', 'image/jpg', 'image/png'], [])
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl)
+      }
+    }
+  }, [previewUrl])
 
   const handleFileSelect = (file: File | null) => {
     if (!file) return
-    if (!acceptedTypes.includes(file.type)) return
+    if (!acceptedTypes.includes(file.type)) {
+      setFeedback({ type: 'error', message: 'Please upload a JPG or PNG image.' })
+      return
+    }
+
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl)
+    }
 
     setSelectedImage(file)
     setPreviewUrl(URL.createObjectURL(file))
     setResult(null)
+    setFeedback(null)
   }
 
   const handleAnalyze = async () => {
     if (!selectedImage || isAnalyzing) return
     setIsAnalyzing(true)
     setResult(null)
+    setFeedback(null)
 
     try {
       const prediction = await predictDisease(selectedImage)
       setResult(prediction)
+    } catch (error) {
+      if (error instanceof PredictionError) {
+        setFeedback(
+          error.code === 'LOW_CONFIDENCE'
+            ? { type: 'warning', message: error.message, guidance: error.guidance }
+            : { type: 'error', message: error.message },
+        )
+      } else {
+        setFeedback({ type: 'error', message: 'The backend is unavailable right now. Please try again shortly.' })
+      }
     } finally {
       setIsAnalyzing(false)
     }
@@ -60,6 +90,7 @@ export default function DetectionPage({ onBack }: DetectionPageProps) {
     setPreviewUrl('')
     setSelectedImage(null)
     setResult(null)
+    setFeedback(null)
     if (fileInputRef.current) {
       fileInputRef.current.value = ''
     }
@@ -130,7 +161,7 @@ export default function DetectionPage({ onBack }: DetectionPageProps) {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".jpg,.jpeg,.png,.webp"
+              accept=".jpg,.jpeg,.png"
               onChange={(e) => handleFileSelect(e.target.files?.[0] ?? null)}
               hidden
               disabled={isAnalyzing}
@@ -162,7 +193,6 @@ export default function DetectionPage({ onBack }: DetectionPageProps) {
                   <span>PNG</span>
                   <span>JPG</span>
                   <span>JPEG</span>
-                  <span>WEBP</span>
                 </div>
               </div>
             ) : (
@@ -232,6 +262,27 @@ export default function DetectionPage({ onBack }: DetectionPageProps) {
                 <div className="loading-steps">
                   <span><CheckCircle2 size={14} /> Image preprocessed</span>
                   <span><LoaderCircle size={14} className="spin" /> Evaluating 38 disease classes...</span>
+                </div>
+              </div>
+            ) : feedback ? (
+              /* Feedback State */
+              <div className="panel-state-card feedback-state">
+                <div className={`placeholder-icon-circle ${feedback.type === 'warning' ? 'warning' : 'error'}`}>
+                  {feedback.type === 'warning' ? <AlertTriangle size={36} /> : <ShieldAlert size={36} />}
+                </div>
+                <h3>{feedback.type === 'warning' ? 'Analysis incomplete' : 'Analysis could not be completed'}</h3>
+                <p>{feedback.message}</p>
+                {feedback.guidance && feedback.guidance.length > 0 ? (
+                  <ul className="guidance-list">
+                    {feedback.guidance.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                ) : null}
+                <div className="placeholder-tags">
+                  <span>Try another photo</span>
+                  <span>Use natural light</span>
+                  <span>Keep the leaf centered</span>
                 </div>
               </div>
             ) : result ? (

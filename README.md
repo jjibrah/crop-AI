@@ -1,176 +1,187 @@
-Given your goals (AI, software engineering, internships, and your interest in building real products), I wouldn't recommend a basic MNIST digit classifier. Instead, let's build something that looks like software an AI engineer would actually develop.
+﻿# AgriVision Crop Disease Detection
 
-# Project: AI-Powered Crop Disease Detection Platform
+AgriVision is an educational crop-health decision-support application. The system consists of a React frontend and a FastAPI backend. The frontend uploads a leaf image, the backend validates and classifies it, and the result is combined with a versioned disease catalog to deliver safe, structured guidance.
 
-This aligns with IFAD, agriculture, AI, and computer vision.
+> This application is not a medical or agricultural diagnosis service. It classifies images only, and its recommendations are sourced from a curated catalog rather than generated on demand.
+
+## System overview
+
+- **Frontend:** React + Vite client that allows users to upload JPG/PNG leaf images, displays progress, and renders model predictions or safe warnings.
+- **Backend:** FastAPI service that handles multipart image uploads, validates file type and content, checks for plant-like imagery, runs disease inference, and returns structured JSON.
+- **Inference model:** ResNet18-based classifier for 38 PlantVillage classes.
+- **Catalog:** A versioned JSON knowledge base provides disease descriptions, causes, symptoms, next steps, prevention tips, and professional guidance.
 
 ## Architecture
 
-                 Farmer uploads image
-                         │
-                         ▼
-                React Web Application
-                         │
-                         ▼
-                 FastAPI Backend
-                         │
-          Image preprocessing
-                         │
-                         ▼
-             Convolutional Neural Network
-                  (PyTorch Model)
-                         │
-          Disease Prediction + Confidence
-                         │
-                         ▼
-            Recommendation Engine
-                         │
-                         ▼
-                   PostgreSQL
-
-
-## The Neural Network
-
-Instead of writing every layer from scratch, you'll build and fine-tune a pretrained CNN.
-
-Example models:
-* ResNet18
-* EfficientNet-B0
-* MobileNetV3
-
-You will learn
-* Transfer Learning
-* Image Augmentation
-* Fine-tuning
-* Classification
-* Model Evaluation
-
-
-## Dataset
-
-Use the PlantVillage Dataset.
-
-Contains
-
-* Tomato
-* Potato
-* Corn
-* Apple
-* Pepper
-
-Over 50,000 labeled images.
-
----
-
-## Features
-
-### Phase 1
-
-* Upload image
-* Neural network predicts disease
-* Confidence score
-* Healthy/Diseased
-
----
-
-### Phase 2
-
-* AI explains prediction
-* Suggested treatment
-* Similar cases
-
----
-
-### Phase 3
-
-Dashboard
-
-* Number of predictions
-* Disease frequency
-* Most affected crops
-* Prediction history
-
----
-
-### Phase 4
-
-Deploy
-
-* Docker
-* GitHub Actions
-* Render or Railway
-
----
-
-# Tech Stack
-
-Frontend
-
-* React
-* TypeScript
-* Tailwind CSS
-
-Backend
-
-* FastAPI
-* PyTorch
-* OpenCV
-
-Database
-
-* PostgreSQL
-
-Deployment
-
-* Docker
-* GitHub Actions
-
----
-
-# Neural Network Pipeline
-
 ```text
-Images
-   │
-Resize
-   │
-Normalize
-   │
-CNN
-   │
-Feature Extraction
-   │
-Fully Connected Layer
-   │
-Softmax
-   │
-Prediction
+Browser image upload (multipart field: file)
+  -> FastAPI file and image validation
+  -> MobileNetV3 plant-content check
+  -> ResNet18 PlantVillage classifier (38 classes, top 3 candidates)
+  -> confidence threshold
+  -> JSON disease knowledge base
+  -> safe JSON response
 ```
 
----
+The backend loads its services during startup and does not persist uploaded images.
 
-# Folder Structure
+## Project structure
 
 ```text
-crop-ai/
-
-│
-├── backend/
-│   ├── model/
-│   ├── training/
-│   ├── api/
-│   ├── inference/
-│   └── database/
-│
-├── frontend/
-│
-├── datasets/
-│
-├── docker/
-│
-├── docs/
-│
-├── notebooks/
-│
-└── README.md
+backend/
+  app/
+    config.py                         # Environment-driven application settings
+    main.py                           # FastAPI app, lifecycle, health checks, JSON logs
+    knowledge/plant_diseases_v1.json  # Versioned catalog for all 38 model classes
+    routes/prediction.py              # Upload, validation, inference, response composition
+    schemas/prediction.py             # Pydantic request-response models
+    services/
+      disease_predictor.py            # ResNet18 prediction and top-3 calculation
+      leaf_validator.py               # MobileNetV3 plant-content guard
+      recommendation_service.py       # Catalog loader and lookup abstraction
+  model/resnet18_plant_disease.pth
+  requirements.txt
+frontend/                             # React/Vite client
+notebooka/                            # Model-training and evaluation notebooks
 ```
+
+## API endpoints
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | Lightweight liveness check. |
+| `GET` | `/ready` | Confirms required services are loaded. |
+| `POST` | `/predict` | Upload a leaf image with `file` multipart field. |
+
+### Successful prediction example
+
+```json
+{
+  "success": true,
+  "prediction": {
+    "crop": "Tomato",
+    "disease": "Late blight",
+    "class_name": "Tomato___Late_blight",
+    "confidence": 99.42,
+    "model_version": "resnet18-v1.0",
+    "top_predictions": [
+      {"class_name": "Tomato___Late_blight", "confidence": 99.42},
+      {"class_name": "Tomato___Early_blight", "confidence": 0.44},
+      {"class_name": "Tomato___Septoria_leaf_spot", "confidence": 0.12}
+    ]
+  },
+  "recommendation": {
+    "scientific_name": "Phytophthora infestans",
+    "cause": "A destructive water-mold disease favored by cool, wet conditions.",
+    "symptoms": ["Large dark water-soaked lesions"],
+    "next_steps": ["Inspect nearby plants promptly"],
+    "prevention": ["Use healthy transplants"],
+    "severity": "High",
+    "recommended_action": "Obtain professional local guidance promptly.",
+    "warning": "This prediction is generated by an AI model and should be confirmed with a qualified agronomist."
+  },
+  "knowledge_base_version": "plant-diseases-v1"
+}
+```
+
+### Low-confidence response
+
+When the top class confidence is below `CONFIDENCE_THRESHOLD`, the backend returns HTTP `422` and avoids claiming a disease:
+
+```json
+{
+  "success": false,
+  "message": "The model could not determine the disease reliably.",
+  "confidence": 61.4,
+  "guidance": ["Capture the entire leaf.", "Use natural lighting.", "Avoid blurry photos.", "Use a plain background."]
+}
+```
+
+Service failures use this shape:
+
+```json
+{"success": false, "error": {"code": "INVALID_IMAGE", "message": "Please upload a valid, uncorrupted JPG or PNG image."}}
+```
+
+## Running locally
+
+### Backend
+
+```powershell
+cd backend
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+Copy-Item .env.example .env
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+If PowerShell blocks activation scripts, run `Set-ExecutionPolicy -Scope Process Bypass` or invoke the venv Python executable directly.
+
+### Frontend
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Then open `http://127.0.0.1:5173`.
+
+### Verify services
+
+- `http://127.0.0.1:8000/health`
+- `http://127.0.0.1:8000/ready`
+- `http://127.0.0.1:8000/docs`
+
+### CLI test
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/predict -F "file=@..\test_images\tomato.JPG;type=image/jpeg"
+```
+
+## Frontend integration
+
+The React app sends the image file as `FormData` under the `file` field to `/predict`. It handles backend JSON responses for predictions, low-confidence warnings, and errors.
+
+## Configuration
+
+Copy `backend/.env.example` to `backend/.env` and configure:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `CORS_ORIGINS` | `http://localhost:5173` | Allowed browser origins. |
+| `MAX_UPLOAD_BYTES` | `10485760` | Maximum upload size in bytes. |
+| `CONFIDENCE_THRESHOLD` | `80` | Minimum percentage required for a disease result. |
+| `MODEL_VERSION` | `resnet18-v1.0` | Model version returned with predictions. |
+| `KNOWLEDGE_BASE_VERSION` | `plant-diseases-v1` | Catalog version returned with guidance. |
+| `ALLOWED_IMAGE_CONTENT_TYPES` | `image/jpeg,image/png` | Accepted upload MIME types. |
+
+## Knowledge base
+
+The backend loads `backend/app/knowledge/plant_diseases_v1.json` at startup. `RecommendationService` maps model class names to catalog entries and returns safe fallback guidance when a class is missing.
+
+## Limitations
+
+- The model is not fine-tuned for every leaf type or leaf variety.
+- It works best when the image contains a complete leaf or a large leaf region.
+- It is less accurate on partial, occluded, or unusual leaf photos.
+- The current plant validation step is a heuristic based on ImageNet labels, not a dedicated object detector.
+- These improvements are planned for later stages.
+
+## Troubleshooting
+
+- **Backend startup fails:** confirm `backend/model/resnet18_plant_disease.pth` exists and matches the expected architecture.
+- **MobileNetV3 download issue:** ensure the system can access torchvision pretrained weights or pre-cache them.
+- **CORS errors:** add the frontend origin to `CORS_ORIGINS` and restart the backend.
+- **422 INVALID_REQUEST:** use multipart form-data and name the field `file`, not `image`.
+- **422 low-confidence:** retake the image in natural light with a clearer, larger leaf region.
+
+## Future work
+
+Planned enhancements include stronger leaf/object validation, broader real-world image coverage, deployment automation, monitoring, and database-backed catalog/history.
+
+---
+
+**Author:** Ibrahim

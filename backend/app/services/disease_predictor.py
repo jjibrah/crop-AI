@@ -1,4 +1,5 @@
 from pathlib import Path
+from dataclasses import dataclass
 
 from PIL import Image
 import torch
@@ -24,6 +25,12 @@ PLANT_VILLAGE_CLASSES = [
 ]
 
 
+@dataclass(frozen=True)
+class ModelPrediction:
+    class_name: str
+    confidence: float
+
+
 class DiseasePredictor:
     def __init__(self, model_path: Path) -> None:
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -41,8 +48,14 @@ class DiseasePredictor:
         ])
 
     @torch.inference_mode()
-    def predict(self, image: Image.Image) -> tuple[str, float]:
+    def predict(self, image: Image.Image) -> list[ModelPrediction]:
         tensor = self.transform(image.convert("RGB")).unsqueeze(0).to(self.device)
         probabilities = torch.softmax(self.model(tensor), dim=1)[0]
-        confidence, index = torch.max(probabilities, dim=0)
-        return PLANT_VILLAGE_CLASSES[index.item()], round(confidence.item() * 100, 2)
+        confidences, indexes = torch.topk(probabilities, k=min(3, len(PLANT_VILLAGE_CLASSES)))
+        return [
+            ModelPrediction(
+                class_name=PLANT_VILLAGE_CLASSES[index.item()],
+                confidence=round(confidence.item() * 100, 2),
+            )
+            for confidence, index in zip(confidences, indexes, strict=True)
+        ]

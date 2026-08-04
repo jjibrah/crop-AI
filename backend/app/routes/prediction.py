@@ -1,40 +1,130 @@
+import logging
 from io import BytesIO
+from time import perf_counter
+from typing import Annotated
+from uuid import uuid4
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 from PIL import Image, UnidentifiedImageError
 
 from app.config import settings
-from app.schemas import Prediction, PredictionResponse
+from app.schemas import ErrorResponse, LowConfidenceResponse, Prediction, PredictionResponse, Recommendation, TopPrediction
+from app.services import DiseasePredictor, LeafValidator, RecommendationService
 
+
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Prediction"])
-ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png"}
+LOW_CONFIDENCE_GUIDANCE = [
+    "Capture the entire leaf.", "Use natural lighting.", "Avoid blurry photos.", "Use a plain background."
+]
 
 
-@router.post("/predict", response_model=PredictionResponse)
-async def predict(request: Request, file: UploadFile = File(...)) -> PredictionResponse | JSONResponse:
-    """Validate a leaf image then return the crop-disease prediction."""
-    if file.content_type not in ALLOWED_CONTENT_TYPES:
-        raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="Only JPG, JPEG, and PNG images are supported.")
+def get_predictor(request: Request) -> DiseasePredictor:
+    return request.app.state.disease_predictor
 
-    contents = await file.read()
-    if not contents:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="The uploaded file is empty.")
-    if len(contents) > settings.max_upload_bytes:
-        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Image exceeds the 10 MB upload limit.")
 
+def get_leaf_validator(request: Request) -> LeafValidator:
+    return request.app.state.leaf_validator
+
+
+def get_recommendation_service(request: Request) -> RecommendationService:
+    return request.app.state.recommendation_service
+
+
+PredictorDependency = Annotated[DiseasePredictor, Depends(get_predictor)]
+ValidatorDependency = Annotated[LeafValidator, Depends(get_leaf_validator)]
+RecommendationDependency = Annotated[RecommendationService, Depends(get_recommendation_service)]
+
+
+class APIError(HTTPException):
+    def __init__(self, status_code: int, code: str, message: str) -> None:
+        super().__init__(status_code=status_code, detail={"code": code, "message": message})
+
+
+def normalize_class_name(class_name: str) -> tuple[str, str]:
+    """Map PlantVillage's filesystem labels to concise UI labels."""
+    crop_raw, disease_raw = class_name.split("___", maxsplit=1)
+    crop_overrides = {
+        "Corn_(maize)": "Corn (maize)",
+        "Pepper,_bell": "Bell pepper",
+        "Cherry_(including_sour)": "Cherry (including sour)",
+    }
+    return crop_overrides.get(crop_raw, crop_raw.replace("_", " ")), disease_raw.replace("_", " ")
+
+
+def _parse_image(contents: bytes) -> Image.Image:
     try:
         image = Image.open(BytesIO(contents))
         image.verify()
-        image = Image.open(BytesIO(contents)).convert("RGB")
+        return Image.open(BytesIO(contents)).convert("RGB")
     except (UnidentifiedImageError, OSError, ValueError) as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="The uploaded file is not a valid image.") from exc
+        raise APIError(422, "INVALID_IMAGE", "Please upload a valid, uncorrupted JPG or PNG image.") from exc
 
-    if not request.app.state.leaf_validator.is_plant(image):
-        return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, content={
-            "success": False,
-            "message": "Please upload a plant leaf image.",
-        })
 
-    disease, confidence = request.app.state.disease_predictor.predict(image)
-    return PredictionResponse(prediction=Prediction(disease=disease, confidence=confidence))
+@router.post(
+    "/predict", response_model=PredictionResponse,
+    responses={413: {"model": ErrorResponse}, 415: {"model": ErrorResponse}, 422: {"model": ErrorResponse}, 500: {"model": ErrorResponse}},
+)
+async def predict(
+    request: Request,
+    predictor: PredictorDependency,
+    leaf_validator: ValidatorDependency,
+    recommendation_service: RecommendationDependency,
+    file: UploadFile = File(...),
+) -> PredictionResponse:
+    """Combine image validation, model output, and catalog-backed guidance."""
+    started_at = perf_counter()
+    request_id = request.headers.get("X-Request-ID", str(uuid4()))
+    content_type = (file.content_type or "").lower()
+    if content_type not in settings.allowed_image_content_types:
+        raise APIError(415, "UNSUPPORTED_FILE_TYPE", "Only JPG and PNG images are supported.")
+    contents = await file.read()
+    if not contents:
+        raise APIError(422, "INVALID_IMAGE", "The uploaded image is empty.")
+    if len(contents) > settings.max_upload_bytes:
+        raise APIError(413, "FILE_TOO_LARGE", f"Image exceeds the {settings.max_upload_bytes // (1024 * 1024)} MB upload limit.")
+
+    image = _parse_image(contents)
+    try:
+        is_plant = leaf_validator.is_plant(image)
+    except Exception as exc:
+        logger.exception("plant_validation_failed", extra={"request_id": request_id, "error_code": "VALIDATION_MODEL_ERROR"})
+        raise APIError(500, "VALIDATION_MODEL_ERROR", "The image validation service is unavailable.") from exc
+    if not is_plant:
+        raise APIError(422, "NOT_A_PLANT", "Please upload a clear image of a single plant leaf.")
+    try:
+        predictions = predictor.predict(image)
+    except Exception as exc:
+        logger.exception("model_inference_failed", extra={"request_id": request_id, "error_code": "INFERENCE_ERROR"})
+        raise APIError(500, "INFERENCE_ERROR", "The prediction service could not analyze this image.") from exc
+
+    best_prediction = predictions[0]
+    duration_ms = round((perf_counter() - started_at) * 1000, 2)
+    logger.info("prediction_completed", extra={
+        "request_id": request_id, "class_name": best_prediction.class_name,
+        "confidence": best_prediction.confidence, "duration_ms": duration_ms,
+    })
+    if best_prediction.confidence < settings.confidence_threshold:
+        response = LowConfidenceResponse(
+            message="The model could not determine the disease reliably.",
+            confidence=best_prediction.confidence, guidance=LOW_CONFIDENCE_GUIDANCE,
+        )
+        return JSONResponse(status_code=422, content=response.model_dump())
+
+    crop, disease = normalize_class_name(best_prediction.class_name)
+    knowledge = recommendation_service.get(best_prediction.class_name)
+    return PredictionResponse(
+        prediction=Prediction(
+            crop=crop, disease=disease, class_name=best_prediction.class_name,
+            confidence=best_prediction.confidence, model_version=settings.model_version,
+            top_predictions=[TopPrediction(class_name=item.class_name, confidence=item.confidence) for item in predictions],
+        ),
+        recommendation=Recommendation(
+            scientific_name=knowledge.get("scientific_name"), cause=knowledge["cause"],
+            symptoms=knowledge["symptoms"], next_steps=knowledge["next_steps"],
+            prevention=knowledge["prevention"], severity=knowledge["severity"],
+            recommended_action=knowledge["recommended_action"], warning=knowledge["warning"],
+        ),
+        knowledge_base_version=recommendation_service.version,
+    )
