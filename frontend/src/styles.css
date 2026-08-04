@@ -1025,6 +1025,18 @@ footer div {
   box-shadow: 0 0 25px rgba(130, 186, 68, 0.15);
 }
 
+.placeholder-icon-circle.warning {
+  background: #fff8eb;
+  color: #b46b12;
+  border-color: #f1d3a6;
+}
+
+.placeholder-icon-circle.error {
+  background: #fdf2f2;
+  color: #c53030;
+  border-color: #f8c7c7;
+}
+
 .empty-state h3 {
   font-size: 20px;
   letter-spacing: -0.6px;
@@ -1106,7 +1118,48 @@ footer div {
   to { transform: rotate(360deg); }
 }
 
-/* Prediction Result Panel */
+/* Feedback and Result Panels */
+.feedback-state {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.feedback-state h3 {
+  font-size: 20px;
+  color: #102a1a;
+  margin: 0 0 10px;
+}
+
+.feedback-state p {
+  color: #647766;
+  font-size: 14px;
+  line-height: 1.7;
+  margin: 0 0 16px;
+}
+
+.guidance-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+  margin: 0 0 18px;
+}
+
+.guidance-list li {
+  font-size: 13px;
+  color: #4b5e4e;
+  padding-left: 18px;
+  position: relative;
+}
+
+.guidance-list li::before {
+  content: '•';
+  position: absolute;
+  left: 0;
+  color: #256b36;
+}
+
 .result-panel {
   display: flex;
   flex-direction: column;

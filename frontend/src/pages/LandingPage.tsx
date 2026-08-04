@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, CheckCircle2, ChevronRight, CloudUpload, Download, Menu, ScanLine, ShieldCheck, Sparkles, X } from 'lucide-react'
+import { ArrowRight, CheckCircle2, ChevronRight, CloudUpload, Menu, ScanLine, ShieldCheck, Sparkles, X } from 'lucide-react'
 import { Brand } from '../components/Brand'
 import { Button } from '../components/Button'
 
@@ -30,16 +30,6 @@ export default function LandingPage({ onNavigate }: LandingPageProps) {
     { title: 'Analyze', description: 'Our deep learning model analyzes the uploaded image and identifies possible crop diseases.', icon: ScanLine },
     { title: 'Insights', description: 'Receive the predicted disease, confidence score, and practical information to help understand the result.', icon: ShieldCheck },
   ]
-
-  const handleDownloadSampleImages = () => {
-    // TODO: Expect sample-images.zip in public/sample-images/ directory once added.
-    const link = document.createElement('a')
-    link.href = '/sample-images/sample-images.zip'
-    link.download = 'sample-images.zip'
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-  }
 
   return (
     <div id="top">
@@ -106,22 +96,6 @@ export default function LandingPage({ onNavigate }: LandingPageProps) {
               <span><CheckCircle2 /> Instant AI-powered diagnosis</span>
             </div>
             <Button secondary onClick={() => onNavigate('/detection')}>Try CropAI <ArrowRight size={16} /></Button>
-          </div>
-        </section>
-
-        <section className="sample-section">
-          <div className="sample-card">
-            <div className="sample-copy">
-              <p className="eyebrow"><Sparkles size={14} /> Dataset & Testing</p>
-              <h2>Try CropAI Before Using Your Own Images</h2>
-              <p>Download a small collection of healthy and diseased crop leaf images to experience the AI detection system.</p>
-            </div>
-            <div className="sample-action">
-              <Button secondary onClick={handleDownloadSampleImages}>
-                <Download size={16} /> Download Sample Images
-              </Button>
-              <span className="sample-caption">Includes sample images from the PlantVillage dataset.</span>
-            </div>
           </div>
         </section>
 

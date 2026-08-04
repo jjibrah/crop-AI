@@ -1,3 +1,11 @@
-from .prediction import Prediction, PredictionResponse
+from .prediction import (
+    ErrorDetail,
+    ErrorResponse,
+    LowConfidenceResponse,
+    Prediction,
+    PredictionResponse,
+    Recommendation,
+    TopPrediction,
+)
 
-__all__ = ["Prediction", "PredictionResponse"]
+__all__ = ["ErrorDetail", "ErrorResponse", "LowConfidenceResponse", "Prediction", "PredictionResponse", "Recommendation", "TopPrediction"]
