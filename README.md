@@ -170,14 +170,6 @@ The backend loads `backend/app/knowledge/plant_diseases_v1.json` at startup. `Re
 - The current plant validation step is a heuristic based on ImageNet labels, not a dedicated object detector.
 - These improvements are planned for later stages.
 
-## Troubleshooting
-
-- **Backend startup fails:** confirm `backend/model/resnet18_plant_disease.pth` exists and matches the expected architecture.
-- **MobileNetV3 download issue:** ensure the system can access torchvision pretrained weights or pre-cache them.
-- **CORS errors:** add the frontend origin to `CORS_ORIGINS` and restart the backend.
-- **422 INVALID_REQUEST:** use multipart form-data and name the field `file`, not `image`.
-- **422 low-confidence:** retake the image in natural light with a clearer, larger leaf region.
-
 ## Future work
 
 Planned enhancements include stronger leaf/object validation, broader real-world image coverage, deployment automation, monitoring, and database-backed catalog/history.
