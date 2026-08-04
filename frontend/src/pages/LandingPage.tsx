@@ -58,6 +58,21 @@ export default function LandingPage({ onNavigate }: LandingPageProps) {
           <AnalysisVisual />
         </section>
 
+        <section className="sample-section">
+          <div className="sample-card">
+            <div className="sample-copy">
+              <h2>Download ready-made images and test the workflow instantly.</h2>
+              <p>Use the sample directory to explore the experience even when you do not have crop photos on hand.</p>
+            </div>
+            <div className="sample-action">
+              <a className="button sample-download-link" href="/sample-images.zip" download>
+                Download sample data <ArrowRight size={16} />
+              </a>
+              <span className="sample-caption">Includes 3 sample crop images for immediate testing</span>
+            </div>
+          </div>
+        </section>
+
         <section id="features" className="how">
           <div className="section-heading">
             <p className="eyebrow">A clearer path to healthier crops</p>
