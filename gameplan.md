@@ -142,7 +142,6 @@ This makes the model more trustworthy.
 An intelligent model for this project should do more than classify images.
 
 ### Add these features
-
 1. Confidence score
    - show how confident the model is.
 
