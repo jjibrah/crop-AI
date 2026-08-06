@@ -78,6 +78,7 @@ export default function DetectionPage({ onBack }: DetectionPageProps) {
             : { type: 'error', message: error.message },
         )
       } else {
+        console.error('Prediction request failed:', error)
         setFeedback({ type: 'error', message: 'The backend is unavailable right now. Please try again shortly.' })
       }
     } finally {

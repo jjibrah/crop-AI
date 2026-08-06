@@ -1,6 +1,6 @@
 import type { PredictionResult } from '../types/prediction'
 
-const API_URL = import.meta.env.VITE_API_URL?.replace(/\/$/, '') ?? 'http://127.0.0.1:8000'
+const API_URL = import.meta.env.VITE_API_URL?.replace(/\/$/, '') ?? 'https://crop-ai-production.up.railway.app/'
 
 export class PredictionError extends Error {
   constructor(message: string, public readonly code: 'LOW_CONFIDENCE' | 'API_ERROR' = 'API_ERROR', public readonly guidance: string[] = []) {
@@ -20,6 +20,10 @@ function toPredictionResult(payload: Record<string, any>): PredictionResult {
     recommendation: recommendation.recommended_action ?? recommendation.cause ?? 'Please consult an agronomist for confirmation.',
     possibleCauses: recommendation.cause ?? 'The model could not provide a cause summary.',
   }
+}
+
+function getErrorMessage(data: Record<string, any> | null, fallback: string): string {
+  return data?.error?.message ?? data?.message ?? data?.detail?.message ?? fallback
 }
 
 export async function predictDisease(image: File): Promise<PredictionResult> {
@@ -43,12 +47,12 @@ export async function predictDisease(image: File): Promise<PredictionResult> {
       throw new PredictionError(data.message ?? 'The model could not determine the disease reliably.', 'LOW_CONFIDENCE', data.guidance)
     }
 
-    const message = data?.error?.message ?? data?.message ?? 'The backend could not process the image.'
+    const message = getErrorMessage(data, 'The backend could not process the image.')
     throw new PredictionError(message, 'API_ERROR')
   }
 
   if (!data?.success) {
-    const message = data?.message ?? data?.error?.message ?? 'The backend returned an unexpected response.'
+    const message = getErrorMessage(data, 'The backend returned an unexpected response.')
     throw new PredictionError(message, 'API_ERROR')
   }
 
