@@ -1,73 +1,71 @@
 # Backend
 
-The backend is a FastAPI service that validates uploads, runs inference, and combines model output with a versioned disease catalog.
+The backend is a FastAPI service powered by ONNX Runtime for CPU-optimized inference. It validates uploads, checks for plant-like imagery, checks an in-memory SHA-256 LRU prediction cache, runs disease classification, logs execution timing breakdowns, and returns catalog-backed recommendations.
 
 ## Architecture
 
 - `app/main.py` defines the FastAPI application.
-- A startup lifespan hook loads the inference services once:
-  - `DiseasePredictor`
-  - `LeafValidator`
-  - `RecommendationService`
-- CORS is enabled using origins from `.env`.
-- Error handling is centralized with custom exception handlers for API errors and request validation failures.
+- A startup lifespan hook initializes the backend services:
+  - `DiseasePredictor` (ONNX Runtime session for `plant_disease_model.onnx`)
+  - `LeafValidator` (ONNX Runtime session for `leaf_validator_model.onnx`)
+  - `RecommendationService` (loads disease guidance catalog `plant_diseases_v1.json`)
+  - `PredictionCache` (in-memory LRU prediction cache with 500 max size and 1-hour TTL)
+- CORS middleware supports allowed origins from environment settings.
+- Structured JSON logging emits operational logs and request execution timing breakdowns.
 
 ## Routes
 
-- `GET /health` returns a lightweight liveness check.
-- `GET /ready` verifies the inference services are loaded.
+- `GET /health` returns a lightweight liveness check (`{"status": "ok"}`).
+- `GET /ready` confirms all ONNX models and services are loaded.
 - `POST /predict` accepts a multipart image upload in the `file` field.
 
 ## Prediction flow (`app/routes/prediction.py`)
 
-1. Validate the request and file content type.
-2. Enforce maximum upload size from settings.
-3. Parse the uploaded bytes into a PIL image and verify the image is valid.
-4. Use `LeafValidator.is_plant()` to confirm the image appears plant-related.
-5. Run `DiseasePredictor.predict()` to compute the top 3 PlantVillage class probabilities.
-6. If the top confidence is below `CONFIDENCE_THRESHOLD`, return a `422` low-confidence response with guidance.
-7. Otherwise, normalize the model class name into a user-friendly crop and disease label.
-8. Look up the matching catalog entry from `RecommendationService`.
-9. Return a structured `PredictionResponse` with prediction details, recommendation content, and knowledge base version.
+1. Read uploaded file bytes and validate MIME type/extension.
+2. Enforce maximum upload size limit (`MAX_UPLOAD_BYTES`).
+3. Compute SHA-256 hash of the image bytes.
+4. Check `PredictionCache`:
+   - **Cache Hit**: Return cached JSON payload immediately (~0.15ms server time).
+5. On Cache Miss:
+   - Parse image bytes into a PIL RGB Image.
+   - Run `LeafValidator.is_plant()` (MobileNetV3 ONNX model) to verify plant imagery.
+   - Run `DiseasePredictor.predict()` (ResNet18 ONNX model) to compute top 3 PlantVillage class probabilities.
+   - If top confidence is below `CONFIDENCE_THRESHOLD`, return a HTTP `422` low-confidence response.
+   - Normalize class name into user-friendly crop and disease strings.
+   - Retrieve disease details from `RecommendationService`.
+   - Calculate sub-millisecond phase timings (`upload`, `preprocessing`, `validation`, `inference`, `lookup`, `total`) and emit structured JSON log.
+   - Save prediction payload in `PredictionCache`.
+   - Return structured `PredictionResponse`.
 
 ## Services
 
-- `DiseasePredictor` loads a ResNet18 model and adapts its final layer to 38 PlantVillage classes.
-- `LeafValidator` uses a pretrained MobileNetV3 ImageNet model as a heuristic plant-content guard.
-- `RecommendationService` loads `backend/app/knowledge/plant_diseases_v1.json` and returns cataloged disease guidance.
+- `DiseasePredictor` (`app/services/disease_predictor.py`): Runs ONNX Runtime inference for `plant_disease_model.onnx` using NumPy preprocessing (224x224 resize, ImageNet normalization) and softmax top-3 sorting.
+- `LeafValidator` (`app/services/leaf_validator.py`): Runs ONNX Runtime inference for `leaf_validator_model.onnx` and checks top predicted ImageNet label against plant keywords.
+- `PredictionCache` (`app/services/cache.py`): In-memory LRU prediction cache storing up to 500 predictions with 1-hour TTL.
+- `RecommendationService` (`app/services/recommendation_service.py`): Loads `app/knowledge/plant_diseases_v1.json` and supplies disease recommendation metadata.
 
-## Schema models
+## Scripts
 
-- `app/schemas/prediction.py` defines:
-  - `PredictionResponse`
-  - `Prediction`
-  - `Recommendation`
-  - `TopPrediction`
-  - `ErrorResponse`
-  - `LowConfidenceResponse`
+- `scripts/export_models_to_onnx.py`: Converter script that exports PyTorch ResNet18 and MobileNetV3 model checkpoints to ONNX format.
+- `scripts/benchmark_api.py`: Automated test client script for verifying `/health`, `/ready`, `/docs`, and measuring inference & cache hit latency.
 
 ## Configuration
 
-- `app/config.py` loads settings from `.env`.
-- Important values:
-  - `MAX_UPLOAD_BYTES`
-  - `CONFIDENCE_THRESHOLD`
-  - `MODEL_VERSION`
-  - `KNOWLEDGE_BASE_VERSION`
-  - `ALLOWED_IMAGE_CONTENT_TYPES`
-  - `CORS_ORIGINS`
+- `app/config.py` loads environment variables from `.env`:
+  - `MAX_UPLOAD_BYTES` (default: 10 MB)
+  - `CONFIDENCE_THRESHOLD` (default: 80%)
+  - `MODEL_VERSION` (default: `resnet18-v1.0`)
+  - `KNOWLEDGE_BASE_VERSION` (default: `plant-diseases-v1`)
+  - `ALLOWED_IMAGE_CONTENT_TYPES` (default: `image/jpeg,image/png,image/webp`)
+  - `CORS_ORIGINS` (default: `https://crop-ai-sandy.vercel.app,http://localhost:5173`)
 
 ## Dependencies
 
-- FastAPI
+- FastAPI & Starlette
 - Uvicorn
-- python-multipart
-- torch / torchvision
+- ONNX Runtime (`onnxruntime`)
+- NumPy
 - Pillow
+- python-multipart
 - python-dotenv
 - pydantic
-
-## Notes
-
-- The backend is the authoritative execution layer. It handles the actual model inference and catalog lookup.
-- The service is designed so the JSON recommendation catalog can be replaced by a database later without changing the API.

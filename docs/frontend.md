@@ -1,54 +1,40 @@
 # Frontend
 
-This project uses a React + Vite single-page app to provide the CropAI user experience.
+This project uses a React + Vite single-page application built with TypeScript to deliver the CropAI user experience.
 
 ## Architecture
 
-- `src/main.tsx` boots the React app and loads global styles.
-- `src/App.tsx` implements a minimal client-side router with two routes: the landing page and the detection page.
-- `src/pages/LandingPage.tsx` is the marketing and product overview page.
-- `src/pages/DetectionPage.tsx` is the interactive upload flow where users select an image, trigger inference, and view results.
+- `src/main.tsx` boots the React application and loads global styles.
+- `src/App.tsx` implements client-side routing between the landing page and detection page.
+- `src/pages/LandingPage.tsx` renders the product overview, feature highlights, and getting started CTA.
+- `src/pages/DetectionPage.tsx` handles leaf specimen selection, client-side compression, progress states, and prediction results.
 
-## Key components
+## Key Services & Utilities
 
-- `src/components/Brand.tsx`: renders the CropAI brand link and logo.
-- `src/components/Button.tsx`: a reusable button wrapper with primary/secondary styles.
-- `src/styles.css`: the single CSS file for layout, cards, upload UX, feedback states, and responsive behavior.
+- `src/services/imageCompressor.ts` (`prepareUploadSpecimen`):
+  - Canvas-based image preprocessor.
+  - Resizes uploaded leaf photos to a maximum dimension of 512px maintaining aspect ratio.
+  - Encodes images into high-efficiency JPEG (0.85 quality) to ensure small file size (~15–30 KB) and 100% server compatibility.
+- `src/services/predictionService.ts`:
+  - API client layer for `POST /predict`.
+  - Automatically calls `prepareUploadSpecimen` before creating `FormData`.
+  - Transforms API responses into frontend `PredictionResult` objects.
+  - Throws typed `PredictionError` for low-confidence warnings or service failures.
 
-## Prediction integration
+## Client Flow
 
-- `src/services/predictionService.ts` is the API layer.
-- It builds `FormData` with a `file` field and sends it to the backend `POST /predict` endpoint.
-- The service reads the backend response and converts the returned prediction shape into the frontend `PredictionResult` model.
-- It also throws a `PredictionError` when the backend returns a low-confidence result or any API failure.
-
-## Client flow
-
-1. User selects or drops a JPG/PNG image.
-2. `DetectionPage` validates the file type locally.
-3. The image is uploaded to the backend via `predictDisease()`.
-4. The UI shows one of these states:
-   - loading / analysis in progress
-   - prediction result with crop, disease, confidence, recommendation and cause
-   - backend warning for low-confidence predictions
-   - backend error for invalid uploads or service failures
-
-## Types
-
-- `src/types/prediction.ts` defines the frontend prediction contract:
-  - `crop`
-  - `disease`
-  - `confidence` (normalized to `0..1`)
-  - `recommendation`
-  - `possibleCauses`
+1. User selects or drops a leaf image file (JPG, JPEG, PNG, or WebP).
+2. `DetectionPage` validates file selection locally.
+3. `prepareUploadSpecimen()` compresses the image client-side to 512px JPEG format.
+4. The compressed specimen is uploaded to `/predict`.
+5. UI displays appropriate state:
+   - Spinner / feature extraction loading state
+   - Diagnostic results card (crop, disease, confidence score, recommendations, possible causes)
+   - Low-confidence warning with guidance tips
+   - Service error alert
 
 ## Configuration
 
-- The frontend uses `VITE_API_URL` to point to the backend service.
-- If `VITE_API_URL` is unset, it defaults to `http://127.0.0.1:8000`.
-
-## Notes
-
-- The frontend is intentionally small and presentational.
-- It does not contain any model logic.
-- The app expects the backend to perform all validation, inference, and catalog lookup.
+- Environment setting `VITE_API_URL` configures the backend endpoint URL.
+- Production endpoint: `https://crop-ai-production-f1b8.up.railway.app`
+- Local development fallback: `http://localhost:8000`
