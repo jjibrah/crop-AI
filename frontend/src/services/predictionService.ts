@@ -1,6 +1,7 @@
 import type { PredictionResult } from '../types/prediction'
+import { prepareUploadSpecimen } from './imageCompressor'
 
-const API_URL = (import.meta.env.VITE_API_URL || 'https://crop-ai-production.up.railway.app').replace(/\/$/, '')
+const API_URL = (import.meta.env.VITE_API_URL || 'https://crop-ai-production-f1b8.up.railway.app').replace(/\/$/, '')
 
 export class PredictionError extends Error {
   constructor(message: string, public readonly code: 'LOW_CONFIDENCE' | 'API_ERROR' = 'API_ERROR', public readonly guidance: string[] = []) {
@@ -27,8 +28,9 @@ function getErrorMessage(data: Record<string, any> | null, fallback: string): st
 }
 
 export async function predictDisease(image: File): Promise<PredictionResult> {
+  const compressedSpecimen = await prepareUploadSpecimen(image)
   const formData = new FormData()
-  formData.append('file', image)
+  formData.append('file', compressedSpecimen)
 
   const response = await fetch(`${API_URL}/predict`, {
     method: 'POST',

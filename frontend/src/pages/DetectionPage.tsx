@@ -34,7 +34,7 @@ export default function DetectionPage({ onBack }: DetectionPageProps) {
 
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const acceptedTypes = useMemo(() => ['image/jpeg', 'image/jpg', 'image/png'], [])
+  const acceptedTypes = useMemo(() => ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'], [])
 
   useEffect(() => {
     return () => {
@@ -47,7 +47,7 @@ export default function DetectionPage({ onBack }: DetectionPageProps) {
   const handleFileSelect = (file: File | null) => {
     if (!file) return
     if (!acceptedTypes.includes(file.type)) {
-      setFeedback({ type: 'error', message: 'Please upload a JPG or PNG image.' })
+      setFeedback({ type: 'error', message: 'Please upload a JPG, PNG, or WebP image.' })
       return
     }
 
@@ -162,7 +162,7 @@ export default function DetectionPage({ onBack }: DetectionPageProps) {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".jpg,.jpeg,.png"
+              accept=".jpg,.jpeg,.png,.webp"
               onChange={(e) => handleFileSelect(e.target.files?.[0] ?? null)}
               hidden
               disabled={isAnalyzing}
