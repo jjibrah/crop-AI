@@ -1,10 +1,9 @@
 from pathlib import Path
 from dataclasses import dataclass
 
+import numpy as np
+import onnxruntime as ort
 from PIL import Image
-import torch
-from torch import nn
-from torchvision import models, transforms
 
 
 # ImageFolder sorts directory names alphabetically; this is the order used in training.
@@ -33,29 +32,34 @@ class ModelPrediction:
 
 class DiseasePredictor:
     def __init__(self, model_path: Path) -> None:
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.model = models.resnet18(weights=None)
-        self.model.fc = nn.Linear(self.model.fc.in_features, len(PLANT_VILLAGE_CLASSES))
         try:
-            state_dict = torch.load(model_path, map_location=self.device, weights_only=True)
-            self.model.load_state_dict(state_dict)
-        except (FileNotFoundError, RuntimeError, ValueError) as exc:
+            self.session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+        except Exception as exc:
             raise RuntimeError(f"Unable to load disease model at {model_path}.") from exc
-        self.model.to(self.device).eval()
-        self.transform = transforms.Compose([
-            transforms.Resize((224, 224)), transforms.ToTensor(),
-            transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
-        ])
 
-    @torch.inference_mode()
+    def _preprocess(self, image: Image.Image) -> np.ndarray:
+        rgb_img = image.convert("RGB").resize((224, 224), Image.Resampling.BILINEAR)
+        arr = np.array(rgb_img, dtype=np.float32) / 255.0
+        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+        std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+        norm_arr = (arr - mean) / std
+        tensor = np.transpose(norm_arr, (2, 0, 1))
+        return np.expand_dims(tensor, axis=0).astype(np.float32)
+
     def predict(self, image: Image.Image) -> list[ModelPrediction]:
-        tensor = self.transform(image.convert("RGB")).unsqueeze(0).to(self.device)
-        probabilities = torch.softmax(self.model(tensor), dim=1)[0]
-        confidences, indexes = torch.topk(probabilities, k=min(3, len(PLANT_VILLAGE_CLASSES)))
+        tensor = self._preprocess(image)
+        outputs = self.session.run(None, {"input": tensor})[0]
+        logits = outputs[0]
+        exp_logits = np.exp(logits - np.max(logits))
+        probabilities = exp_logits / np.sum(exp_logits)
+        
+        top_k = min(3, len(PLANT_VILLAGE_CLASSES))
+        top_indices = np.argsort(probabilities)[::-1][:top_k]
+        
         return [
             ModelPrediction(
-                class_name=PLANT_VILLAGE_CLASSES[index.item()],
-                confidence=round(confidence.item() * 100, 2),
+                class_name=PLANT_VILLAGE_CLASSES[idx],
+                confidence=round(float(probabilities[idx]) * 100, 2),
             )
-            for confidence, index in zip(confidences, indexes, strict=True)
+            for idx in top_indices
         ]

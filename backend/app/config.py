@@ -17,12 +17,12 @@ class Settings:
     knowledge_base_version: str = os.getenv("KNOWLEDGE_BASE_VERSION", "plant-diseases-v1")
     allowed_image_content_types: tuple[str, ...] = tuple(
         content_type.strip()
-        for content_type in os.getenv("ALLOWED_IMAGE_CONTENT_TYPES", "image/jpeg,image/png").split(",")
+        for content_type in os.getenv("ALLOWED_IMAGE_CONTENT_TYPES", "image/jpeg,image/png,image/webp").split(",")
         if content_type.strip()
     )
     cors_origins: tuple[str, ...] = tuple(
         origin.strip().rstrip("/")
-        for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173,https://crop-ai.vercel.app").split(",")
+        for origin in os.getenv("CORS_ORIGINS", "https://crop-ai-sandy.vercel.app,http://localhost:5173,https://crop-ai.vercel.app").split(",")
         if origin.strip()
     )
 
@@ -36,11 +36,19 @@ class Settings:
 
     @property
     def disease_model_path(self) -> Path:
-        return self.project_root / "model" / "resnet18_plant_disease.pth"
+        return self.project_root / "model" / "plant_disease_model.onnx"
+
+    @property
+    def leaf_validator_model_path(self) -> Path:
+        return self.project_root / "model" / "leaf_validator_model.onnx"
 
     @property
     def knowledge_base_path(self) -> Path:
         return self.project_root / "app" / "knowledge" / "plant_diseases_v1.json"
+
+    @property
+    def imagenet_categories_path(self) -> Path:
+        return self.project_root / "app" / "knowledge" / "imagenet_categories.json"
 
 
 settings = Settings()
