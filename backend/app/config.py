@@ -21,8 +21,8 @@ class Settings:
         if content_type.strip()
     )
     cors_origins: tuple[str, ...] = tuple(
-        origin.strip()
-        for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
+        origin.strip().rstrip("/")
+        for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173,https://crop-ai.vercel.app").split(",")
         if origin.strip()
     )
 

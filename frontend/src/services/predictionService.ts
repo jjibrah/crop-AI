@@ -1,6 +1,6 @@
 import type { PredictionResult } from '../types/prediction'
 
-const API_URL = import.meta.env.VITE_API_URL?.replace(/\/$/, '') ?? 'https://crop-ai-production.up.railway.app/'
+const API_URL = (import.meta.env.VITE_API_URL || 'https://crop-ai-production.up.railway.app').replace(/\/$/, '')
 
 export class PredictionError extends Error {
   constructor(message: string, public readonly code: 'LOW_CONFIDENCE' | 'API_ERROR' = 'API_ERROR', public readonly guidance: string[] = []) {
